@@ -1,0 +1,2 @@
+# HAKUMADI
+HAKUMADI project skeleton
