@@ -1,0 +1,1 @@
+"""HAKUMADI command-line interface."""

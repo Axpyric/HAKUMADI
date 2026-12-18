@@ -1,0 +1,1 @@
+"""Permissioned worker namespace."""

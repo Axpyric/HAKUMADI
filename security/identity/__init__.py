@@ -1,0 +1,1 @@
+"""Local signer identity helpers."""

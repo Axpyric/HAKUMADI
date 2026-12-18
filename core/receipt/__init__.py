@@ -1,0 +1,1 @@
+"""Receipt creation and verification."""
