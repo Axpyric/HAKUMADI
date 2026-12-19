@@ -54,14 +54,22 @@ Original bytes are never deliberately modified.
 
 Create a **new** database with `EventStore.create(path, node_id)`; creation is
 exclusive and the file is owner-only on creation. `EventStore(path)` opens an
-existing database in read/write mode and checks its schema version; it does not
-initialize a missing database or migrate an existing registry. The original
-`assets` schema and records are unchanged. The new schema has `metadata`
-(schema and node ID), `events` (node-local sequence, unique event ID, arrival
-ID, type, optional unique idempotency token, request and event JSON), and
+existing database in read/write mode and checks its schema and integrity
+revision; it does not initialize a missing database or migrate an existing
+registry. The original `assets` schema and records are unchanged. The new
+schema has `metadata`
+(schema, node ID and integrity revision), `events` (node-local sequence, unique
+event ID, arrival ID, type, unique idempotency token, request and event JSON), and
 `consumer_receipts` (consumer and event ID). Indexes support arrival replay;
-triggers reject ordinary event updates and deletes. Privileged database access
-can bypass triggers and rewrite all history.
+triggers reject event updates, deletes, and insertions conflicting with an
+existing sequence, event ID or idempotency token. New events with null
+idempotency tokens are also rejected. Earlier triggers for updates
+and deletes alone did not prevent SQLite `INSERT OR REPLACE` with recursive
+triggers disabled. A BEFORE INSERT conflict guard now blocks those replacements
+even on a separate connection with default settings. Application connections
+also enable `recursive_triggers`. These safeguards require the intact schema:
+unrestricted database-file or schema access can remove triggers and rewrite
+history, and the store is not tamper-proof.
 
 Each event carries schema version, node ID, event ID, arrival event ID, local
 sequence, record time, previous local event ID, type and a ticker snapshot.
@@ -83,6 +91,49 @@ delivery token and original request across restarts. Registry contents and the
 registry path are not part of retry equality; the first committed classification
 is preserved. A retry does not rerun reconciliation.
 
+Every `append_event` call also requires a protected idempotency key. This is a
+deliberate API change: callers of the earlier signature must provide a stable
+key for each operation. Its normalized request binds the arrival ID, event
+type, changes, evidence references, note, timestamp, processing state, hash and
+reconciliation status, and relationship references. A matching retry returns
+the original event and sequence, even if later events changed the snapshot;
+using the key for any different operation, including an arrival, raises an
+error. After an uncertain response, reopen the same store and retry the exact
+request with its original key. A distinct intended operation needs a new key.
+Persist the request and key outside the call until the outcome is known.
+
+### Upgrading an existing operational database
+
+The event schema identifier remains `hakumadi-operational-events/1`; the
+upgrade adds only the `events_no_replace` trigger and the metadata entry
+`integrity_revision=2`. It does not alter event rows, consumer receipts,
+projection tables, asset registry records, or historical IDs. Legacy
+non-arrival events may have no idempotency key; the upgrade does not invent
+keys or retroactively make their original operations retryable.
+
+Opening a legacy database does not silently migrate it: it fails with
+instructions to call `EventStore.migrate_v1(path, backup_path=...)`. Stop all
+old writers and first create and retain a separate, recoverable SQLite backup
+using SQLite's online backup API, not a raw copy of a live database. Keep the
+backup private and protect its retention independently. The caller supplies
+that existing backup path; the migration never overwrites it.
+
+Under `BEGIN IMMEDIATE`, migration verifies the legacy guards and compares the
+backup's SQLite integrity, schema, and every table's rows, including events,
+receipts, sequence state and any projection tables. A stale, different, or
+invalid backup aborts the upgrade. The trigger and revision are then installed
+in the same transaction. An interrupted or failed transaction leaves the
+legacy schema intact, subject to SQLite and filesystem guarantees. A retry
+after a successful commit recognizes the new revision. Store opening rejects
+missing or incompatible guards rather than silently repairing them.
+
+Use the updated application after migration: earlier code does not supply
+idempotency keys for appended events, which the new guard rejects. Rolling back to a pre-upgrade backup
+would lose events recorded afterward; there is no automatic rollback or merge.
+Preserve both copies and reconcile explicitly before any restore. Database
+administrators can bypass guards, and the backup comparison does not certify
+storage durability or independent retention.
+
 For an initial observation, optional registry lookup is read-only and matches
 SHA-256 and byte length. Registry errors and conflicting lengths in the
 registry or prior local observations fail the
@@ -102,8 +153,8 @@ timestamps for a single arrival with conflicting values of the same kind are
 flagged and retained, not reconciled.
 
 `append_event` appends classification, verification, correction or review
-events with a required note. It can update dimensions, processing state,
-hash/reconciliation statuses, evidence and relationship references. Such
+events with a required note and idempotency key. It can update dimensions,
+processing state, hash/reconciliation statuses, evidence and relationship references. Such
 updates are **caller assertions**: the store does not itself verify signatures,
 rights, certificates, source authority, or the claimed result. In particular,
 `VALID`, `VERIFIED`, `MATCH`, and review `RESOLVED` are not independently
@@ -160,7 +211,9 @@ exists in a registry or that the signer is authorized.
 SQLite writes use transactions, `synchronous=FULL`, and propagated errors.
 This does not validate the filesystem's crash guarantees. On a transaction or
 commit error the caller must treat the outcome as uncertain, reopen the same
-database, and retry with the same token; investigate persistent failures.
+database, and retry the exact operation with the same token; investigate
+persistent failures. This applies to newly recorded arrivals and all new
+appended event types, not legacy events without tokens.
 Do not announce an event as recorded before the method returns successfully.
 An interrupted multi-step intake is not automatically completed or repaired.
 An incomplete database creation is not automatically removed or repaired.
@@ -183,11 +236,12 @@ Protect database access, backups, logs, signing keys and any exported sidecars.
 Focused temporary-fixture tests cover local byte preservation, duplicate
 deliveries and retries, registry outcomes, timestamps, relationship candidates,
 caller-supplied reconciliation, event replay, consumer deduplication,
-transaction failures, concurrent retries, sidecar signatures and tampering,
+transaction failures, concurrent retries, trigger replacement attempts,
+legacy-store migration and rollback, sidecar signatures and tampering,
 unknown keys, and compatibility with existing receipt verification.
 These tests do not establish crash durability, custody, real source adapters,
-safe publication, migration safety, independent retention or a production
-filesystem's capabilities. Future work requires separately authorized,
+safe publication, production migration safety, independent retention or a
+production filesystem's capabilities. Future work requires separately authorized,
 evidence-backed adapters, lifecycle integration, review tools, indexed
 projections, portable streaming verification, independent checkpoints,
 privacy policies and custody validation.

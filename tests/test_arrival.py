@@ -3,7 +3,9 @@ import hashlib
 import json
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
+from threading import Event
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -13,6 +15,7 @@ from core.arrival.observation import (
 )
 from core.arrival.sidecar import build_sidecar, export_sidecar, key_id, verify_references, verify_sidecar
 from core.arrival.store import EventStore
+from core.arrival.store import _SCHEMA, SCHEMA_VERSION
 from core.registry.sqlite_registry import SQLiteRegistry
 from core.receipt.service import verify_asset_against_receipt
 from core.provenance.workflow import ProvenanceWorkflow
@@ -144,12 +147,13 @@ def test_append_only_corrections_pagination_and_consumer(tmp_path):
     updated = store.append_event(
         first["event_id"], "review", changes={"review": "INVESTIGATING"},
         evidence_refs=[token("evidence")], note="Needs review", occurred_at=WHEN,
+        idempotency_key=token("review"),
         processing_state="PROCESSING", hash_verification="VERIFIED",
         reconciliation={"asset_to_certificate": "MISMATCH"},
     )
     store.append_event(
         first["event_id"], "correction", changes={"review": "RESOLVED"},
-        evidence_refs=[], note="Reviewed", occurred_at=WHEN,
+        evidence_refs=[], note="Reviewed", occurred_at=WHEN, idempotency_key=token("correction"),
     )
     assert [event["sequence"] for event in store.page(limit=2)] == [1, 2]
     assert store.page(after=2)[0]["sequence"] == 3
@@ -171,7 +175,7 @@ def test_append_only_corrections_pagination_and_consumer(tmp_path):
         assert db.execute("SELECT COUNT(*) FROM projection").fetchone()[0] == 1
     with pytest.raises(ValueError, match="custody"):
         store.append_event(first["event_id"], "verification", changes={"custody": "ACCEPTED"},
-                           evidence_refs=[], note="no", occurred_at=WHEN)
+                           evidence_refs=[], note="no", occurred_at=WHEN, idempotency_key=token("invalid"))
 
 
 def test_failed_insert_and_consumer_roll_back(tmp_path, monkeypatch):
@@ -205,6 +209,281 @@ def test_simultaneous_retries_are_one_event(tmp_path):
         events = list(executor.map(lambda _: arrival(EventStore(path), "same"), range(4)))
     assert len({event["event_id"] for event in events}) == 1
     assert len(EventStore(path).page()) == 1
+
+
+@pytest.mark.parametrize("managed", [True, False], ids=["managed", "default-sqlite"])
+@pytest.mark.parametrize("operation", [
+    "update", "delete", "insert-id", "insert-key", "insert-sequence",
+    "replace-id", "replace-key", "replace-sequence", "insert-null-key",
+])
+def test_existing_event_cannot_be_replaced(tmp_path, managed, operation):
+    path = tmp_path / "events.db"
+    store = EventStore.create(path, "node")
+    first = arrival(store, "original")
+    with closing(store._connect() if managed else sqlite3.connect(path)) as db:
+        assert db.execute("PRAGMA recursive_triggers").fetchone()[0] == int(managed)
+        original = tuple(db.execute("SELECT * FROM events WHERE seq=?", (first["sequence"],)).fetchone())
+        with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+            if operation == "update":
+                db.execute("UPDATE events SET event_json='changed' WHERE seq=?", (first["sequence"],))
+            elif operation == "delete":
+                db.execute("DELETE FROM events WHERE seq=?", (first["sequence"],))
+            else:
+                seq, event_id, arrival_id, event_type, key, request, payload = original
+                if operation.endswith("-id"):
+                    seq, key = None, token("new-key")
+                elif operation.endswith("-key"):
+                    seq, event_id = None, "new-event"
+                else:
+                    event_id, key = "new-event", token("new-key")
+                if operation == "insert-null-key":
+                    seq, event_id, key = None, "new-event", None
+                statement = "INSERT OR REPLACE" if operation.startswith("replace") else "INSERT"
+                db.execute(
+                    statement + " INTO events VALUES (?,?,?,?,?,?,?)",
+                    (seq, event_id, arrival_id, event_type, key, request, payload + "changed"),
+                )
+        db.rollback()
+        assert tuple(db.execute("SELECT * FROM events WHERE seq=?", (first["sequence"],)).fetchone()) == original
+        assert db.execute("SELECT COUNT(*) FROM events").fetchone()[0] == 1
+    assert arrival(store, "new-delivery")["sequence"] == first["sequence"] + 1
+
+
+@pytest.mark.parametrize("event_type", ["review", "correction", "verification", "classification"])
+def test_all_event_types_have_idempotent_retries(tmp_path, event_type):
+    store = EventStore.create(tmp_path / "events.db", "node")
+    first = arrival(store, "delivery")
+    args = {
+        "idempotency_key": token(event_type), "changes": {"review": "INVESTIGATING"},
+        "evidence_refs": [], "note": "Recorded", "occurred_at": WHEN,
+    }
+    recorded = store.append_event(first["event_id"], event_type, **args)
+    assert set(recorded["detail"]) == {
+        "changes", "evidence_refs", "note", "occurred_at", "processing_state",
+        "hash_verification", "reconciliation", "relationship_refs",
+    }
+    later = store.append_event(
+        first["event_id"], "review", idempotency_key=token("later-" + event_type),
+        changes={"review": "RESOLVED"}, evidence_refs=[], note="Later", occurred_at=WHEN,
+    )
+    before = store.page()
+    assert store.append_event(first["event_id"], event_type, **args) == recorded
+    assert store.page() == before
+    assert later["ticker"]["dimensions"]["review"] == "RESOLVED"
+    assert [event["sequence"] for event in store.page(limit=2)] == [1, 2]
+    assert store.page(after=2) == [later]
+
+
+@pytest.mark.parametrize("change", [
+    {"event_type": "correction"}, {"arrival_id": "different-arrival"},
+    {"changes": {"review": "RESOLVED"}}, {"evidence_refs": [token("evidence")]},
+    {"note": "Different"}, {"occurred_at": "2024-01-02T00:00:00Z"},
+    {"processing_state": "PROCESSING"}, {"hash_verification": "MISMATCH"},
+    {"reconciliation": {"asset_to_certificate": "NOT_RUN"}},
+    {"relationship_refs": ["other-event"]},
+])
+def test_append_key_is_bound_to_the_complete_operation(tmp_path, change):
+    store = EventStore.create(tmp_path / "events.db", "node")
+    first = arrival(store, "delivery")
+    request = {
+        "arrival_id": first["event_id"], "event_type": "review",
+        "idempotency_key": token("review"), "changes": {"review": "INVESTIGATING"},
+        "evidence_refs": [], "note": "Recorded", "occurred_at": WHEN,
+    }
+    store.append_event(**request)
+    before = store.page()
+    with pytest.raises(ValueError, match="different operation"):
+        store.append_event(**(request | change))
+    assert store.page() == before
+
+
+def test_keys_are_mandatory_and_unique_across_arrivals_and_appends(tmp_path):
+    store = EventStore.create(tmp_path / "events.db", "node")
+    first = arrival(store, "delivery")
+    kwargs = {"changes": {}, "evidence_refs": [], "note": "Recorded", "occurred_at": WHEN}
+    with pytest.raises(TypeError, match="idempotency_key"):
+        store.append_event(first["event_id"], "review", **kwargs)
+    with pytest.raises(ValueError, match="protected"):
+        store.append_event(first["event_id"], "review", idempotency_key="invalid", **kwargs)
+    with pytest.raises(ValueError, match="different operation"):
+        store.append_event(first["event_id"], "review", idempotency_key=token("delivery"), **kwargs)
+    store.append_event(first["event_id"], "review", idempotency_key=token("review"), **kwargs)
+    with pytest.raises(ValueError, match="different arrival"):
+        arrival(store, "review")
+
+
+def test_concurrent_append_retries_and_uncertain_response(tmp_path):
+    path = tmp_path / "events.db"
+    store = EventStore.create(path, "node")
+    first = arrival(store, "delivery")
+    request = {
+        "arrival_id": first["event_id"], "event_type": "review",
+        "idempotency_key": token("review"), "changes": {"review": "INVESTIGATING"},
+        "evidence_refs": [], "note": "Recorded", "occurred_at": WHEN,
+    }
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        results = list(executor.map(lambda _: EventStore(path).append_event(**request), range(8)))
+    assert all(result == results[0] for result in results)
+    assert len(store.page()) == 2
+    uncertain = request | {"idempotency_key": token("uncertain"), "note": "Response lost"}
+    def interrupted_response():
+        store.append_event(**uncertain)
+        raise TimeoutError("response lost after commit")
+    with pytest.raises(TimeoutError):
+        interrupted_response()
+    recovered = EventStore(path).append_event(**uncertain)
+    assert recovered == store.page()[-1]
+    assert recovered["sequence"] == 3
+    assert len(store.page()) == 3
+
+
+def test_append_failure_rolls_back_before_retry(tmp_path, monkeypatch):
+    store = EventStore.create(tmp_path / "events.db", "node")
+    first = arrival(store, "delivery")
+    request = {
+        "arrival_id": first["event_id"], "event_type": "review",
+        "idempotency_key": token("review"), "changes": {"review": "INVESTIGATING"},
+        "evidence_refs": [], "note": "Recorded", "occurred_at": WHEN,
+    }
+    before = store.page()
+    insert = EventStore._insert
+    def fail_after_insert(*args, **kwargs):
+        insert(*args, **kwargs)
+        raise sqlite3.OperationalError("simulated failure")
+    with monkeypatch.context() as patch:
+        patch.setattr(EventStore, "_insert", staticmethod(fail_after_insert))
+        with pytest.raises(sqlite3.OperationalError, match="simulated"):
+            store.append_event(**request)
+    assert store.page() == before
+    recorded = store.append_event(**request)
+    assert recorded["sequence"] == first["sequence"] + 1
+    assert store.append_event(**request) == recorded
+
+
+def test_append_captures_operation_before_waiting_for_connection(tmp_path, monkeypatch):
+    store = EventStore.create(tmp_path / "events.db", "node")
+    first = arrival(store, "delivery")
+    changes = {"review": "INVESTIGATING"}
+    evidence = []
+    ready, proceed = Event(), Event()
+    connect = store._connect
+    def wait_for_caller():
+        ready.set()
+        if not proceed.wait(10):
+            raise TimeoutError("caller did not proceed")
+        return connect()
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "_connect", wait_for_caller)
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            future = executor.submit(
+                store.append_event, first["event_id"], "review", idempotency_key=token("review"),
+                changes=changes, evidence_refs=evidence, note="Recorded", occurred_at=WHEN,
+            )
+            try:
+                assert ready.wait(10)
+                changes["review"] = "RESOLVED"
+                evidence.append(token("later"))
+            finally:
+                proceed.set()
+            event = future.result()
+    assert event["ticker"]["dimensions"]["review"] == "INVESTIGATING"
+    assert event["detail"]["evidence_refs"] == []
+    assert store.append_event(
+        first["event_id"], "review", idempotency_key=token("review"),
+        changes={"review": "INVESTIGATING"}, evidence_refs=[], note="Recorded", occurred_at=WHEN,
+    ) == event
+
+
+def make_legacy_store(path):
+    with sqlite3.connect(path) as db:
+        db.row_factory = sqlite3.Row
+        db.executescript(_SCHEMA)
+        db.executemany("INSERT INTO metadata VALUES (?,?)", [
+            ("schema", SCHEMA_VERSION), ("node_id", "legacy"),
+        ])
+        event = EventStore._insert(db, "arrival", "legacy-event", "{}", {"legacy": True}, token("legacy"))
+        EventStore._insert(db, "review", "legacy-event", "{}", {"legacy": True}, None, {"note": "prior review"})
+        db.execute("INSERT INTO consumer_receipts VALUES (?,?)", ("worker", event["event_id"]))
+        db.execute("CREATE TABLE projection (id TEXT PRIMARY KEY, value TEXT)")
+        db.execute("INSERT INTO projection VALUES ('one', 'original')")
+    return event
+
+
+def backup_database(source_path, backup_path):
+    with closing(sqlite3.connect(source_path)) as source_db, closing(sqlite3.connect(backup_path)) as backup_db:
+        source_db.backup(backup_db)
+
+
+def test_legacy_migration_preserves_rows_and_backwards_compatible_schema(tmp_path):
+    path, backup = tmp_path / "legacy.db", tmp_path / "backup.db"
+    old_event = make_legacy_store(path)
+    backup_database(path, backup)
+    with sqlite3.connect(path) as db:
+        before = db.execute("SELECT * FROM events ORDER BY seq").fetchall()
+        receipts = db.execute("SELECT * FROM consumer_receipts").fetchall()
+        projection = db.execute("SELECT * FROM projection").fetchall()
+    with pytest.raises(ValueError, match="migrate_v1"):
+        EventStore(path)
+    with pytest.raises(ValueError, match="separate file"):
+        EventStore.migrate_v1(path, backup_path=path)
+    store = EventStore.migrate_v1(path, backup_path=backup)
+    with sqlite3.connect(path) as db:
+        assert db.execute("SELECT * FROM events ORDER BY seq").fetchall() == before
+        assert db.execute("SELECT * FROM consumer_receipts").fetchall() == receipts
+        assert db.execute("SELECT * FROM projection").fetchall() == projection
+        assert db.execute("SELECT value FROM metadata WHERE key='schema'").fetchone()[0] == SCHEMA_VERSION
+        assert db.execute("SELECT value FROM metadata WHERE key='integrity_revision'").fetchone()[0] == "2"
+        row = before[0]
+        with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+            db.execute("INSERT OR REPLACE INTO events VALUES (?,?,?,?,?,?,?)", (
+                None, row[1], row[2], row[3], token("other-key"), row[5], "changed",
+            ))
+        assert db.execute("SELECT * FROM events ORDER BY seq").fetchall() == before
+    assert store.page()[0] == old_event
+    assert EventStore.migrate_v1(path, backup_path=backup).page()[0] == old_event
+    assert store.page()[1]["type"] == "review"
+    assert arrival(store, "new", content=None)["sequence"] == old_event["sequence"] + 2
+
+
+def test_migration_rejects_mismatched_backup_and_rolls_back_failed_install(tmp_path, monkeypatch):
+    path, backup = tmp_path / "legacy.db", tmp_path / "backup.db"
+    make_legacy_store(path)
+    backup_database(path, backup)
+    with sqlite3.connect(backup) as db:
+        db.execute("UPDATE metadata SET value='wrong' WHERE key='node_id'")
+    with pytest.raises(ValueError, match="backup does not match"):
+        EventStore.migrate_v1(path, backup_path=backup)
+    with sqlite3.connect(backup) as db:
+        db.execute("UPDATE metadata SET value='legacy' WHERE key='node_id'")
+        db.execute("UPDATE projection SET value='changed'")
+    with pytest.raises(ValueError, match="backup does not match"):
+        EventStore.migrate_v1(path, backup_path=backup)
+    with sqlite3.connect(backup) as db:
+        db.execute("UPDATE projection SET value='original'")
+    from core.arrival import store as store_module
+    install = store_module._install_guard
+    def fail_after_guard(db):
+        install(db)
+        raise sqlite3.OperationalError("simulated migration failure")
+    with monkeypatch.context() as patch:
+        patch.setattr(store_module, "_install_guard", fail_after_guard)
+        with pytest.raises(sqlite3.OperationalError, match="migration failure"):
+            EventStore.migrate_v1(path, backup_path=backup)
+    with sqlite3.connect(path) as db:
+        assert db.execute("SELECT COUNT(*) FROM events").fetchone()[0] == 2
+        assert db.execute("SELECT 1 FROM sqlite_master WHERE name='events_no_replace'").fetchone() is None
+        assert db.execute("SELECT 1 FROM metadata WHERE key='integrity_revision'").fetchone() is None
+    assert EventStore.migrate_v1(path, backup_path=backup).page()[0]["event_id"] == "legacy-event"
+
+
+def test_missing_or_changed_integrity_guards_fail_closed(tmp_path):
+    path = tmp_path / "events.db"
+    EventStore.create(path, "node")
+    with sqlite3.connect(path) as db:
+        db.execute("DROP TRIGGER events_no_replace")
+        db.execute("CREATE TRIGGER events_no_replace BEFORE INSERT ON events BEGIN SELECT 1; END")
+    with pytest.raises(ValueError, match="events_no_replace"):
+        EventStore(path)
 
 
 def test_sidecar_signatures_and_content_are_separate(tmp_path):
