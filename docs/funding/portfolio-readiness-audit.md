@@ -6,7 +6,7 @@
 
 ## Executive assessment
 
-The portfolio contains several distinct software projects, two similarly named Horizon repositories, a private LossCents repository, and multiple public repositories with different license choices. The immediate priority is not to add the same license everywhere. It is to establish a product/IP map, identify the canonical repository for each product, and make every license match the intended commercial model and actual ownership of the code.
+The portfolio contains several distinct software projects, two similarly named Horizon repositories, a private LossCents repository, and multiple public repositories with different license choices. The immediate priority is not to add the same license everywhere. The selected direction is a cautious hybrid/open-core portfolio: preserve existing MIT and Apache-2.0 licenses, keep unlicensed projects unlicensed until rights are verified, and selectively open-source future HAKUMADI interfaces or SDK components only after an ownership and dependency review.
 
 HAKUMADI is the strongest candidate for the primary lender-facing product page. Its current public repository has a working prototype description and test suite, but no root LICENSE, no license declaration in `pyproject.toml`, no visible CI workflow, and no release/security policy documents in the repository root. The funding PR is documentation-only and does not yet establish product-release readiness.
 
@@ -14,7 +14,7 @@ HAKUMADI is the strongest candidate for the primary lender-facing product page. 
 
 | Repository | Visibility | Observed license status | Assessment / action |
 |---|---|---|---|
-| `Axpyric/HAKUMADI` | Public | No LICENSE found; no project license field in `pyproject.toml` | **Decision required.** Select open-source or commercial/source-available strategy before adding a license. Add package metadata after the decision. |
+| `Axpyric/HAKUMADI` | Public | No LICENSE found; no project license field in `pyproject.toml` | Hybrid/open-core direction selected for planning. Keep this repository unlicensed for now; do not imply that public visibility is secrecy or an open-source grant. Reassess after contributor/third-party rights review and define any future open components separately. |
 | `Axpyric/Horizon_Protocol` | Public | Apache-2.0 LICENSE present | License is present. Verify copyright holder, third-party notices, contributor provenance, and that all included code/docs are intended to be under Apache-2.0. |
 | `Axpyric/Horizon-Protocol` | Public | No LICENSE found | README contains broad IP-protection language but no standard license. Clarify whether this is a separate product, an archive, or a duplicate of `Horizon_Protocol`. |
 | `Axpyric/LossCents` | Private | No LICENSE found in root inventory | Reasonable to keep unlicensed while private and rights are being consolidated. Add a license only when the intended distribution model is decided. |
@@ -31,6 +31,17 @@ HAKUMADI is the strongest candidate for the primary lender-facing product page. 
 ### Repositories not located in the connected GitHub inventory
 
 `WorkerBuilderRoot` / `workerbuilder_root`, `wb/node`, and `cadence_machine` were not returned as accessible GitHub repositories in this inventory search. Prior project records refer to a local `workerbuilder_root.zip` and a `wb/node` path. Those artifacts need a separate inspection before their license status can be stated.
+
+## Selected portfolio licensing direction
+
+**Decision for planning: hybrid / open-core.** This does not authorize retroactive relicensing or adding a license to HAKUMADI today.
+
+- Preserve existing MIT and Apache-2.0 notices in their respective repositories.
+- Keep LossCents private and unlicensed while rights and product boundaries are reviewed.
+- Keep HAKUMADI without a new license until authorship, contributions, and dependencies are mapped. Its public repository is visible; an absent license is not a confidentiality mechanism.
+- Consider MIT or Apache-2.0 for future stable interfaces, protocol specifications, or SDK components only after a rights review.
+- Keep future hosted/managed/enterprise services and proprietary modules under separate reviewed commercial terms where appropriate.
+- Preserve upstream license text and notices in forks and templates.
 
 ## Licensing principles
 
@@ -93,11 +104,11 @@ Do not publish private financial, identity, customer, or account information in 
 
 ## Immediate priority order
 
-1. Decide HAKUMADI's licensing model and canonical product/repository boundaries.
+1. Verify HAKUMADI ownership, contributor history, dependencies, and boundaries for any future open components.
 2. Resolve the Horizon repository duplication and `infomercialbot` attribution mismatch.
-3. Add CI and run the existing test suite on clean environments.
+3. Repair and pass the declared Python compatibility matrix on clean environments.
 4. Complete receipt-to-event linkage, key identity lifecycle, and recovery tests.
-5. Build the demo, pilot evidence, and lender-ready operating budget.
+5. Run customer discovery and build the demo, pilot evidence, and lender-ready operating budget in parallel.
 6. Complete dependency, secrets, security, and third-party rights reviews before tagging a public release.
 
 ## External references
