@@ -30,3 +30,13 @@ The default home directory is `./var`. Originals, database, signing key, and rec
 `apps/command_center` exposes the CLI. `core` coordinates intake, hashing, registry, provenance, and receipts. `protocol` defines canonical records and signed envelopes. `security` owns key generation and scoped permission primitives. `storage` handles durable local data. `workers` contains opt-in analysis adapters; v0.1 metadata extraction is deliberately conservative.
 
 See `docs/` for the data flow and threat boundaries.
+
+## Funding and commercialization
+
+The project includes a working-draft funding brief, milestone roadmap, and use-of-funds template. These documents distinguish current prototype capabilities from proposed work and planning assumptions.
+
+- [Funding and commercialization brief](docs/funding/README.md)
+- [Milestone plan](docs/funding/milestone-plan.md)
+- [Use-of-funds template](docs/funding/use-of-funds-template.md)
+
+These materials are drafts for review. They do not represent validated customer demand, awarded funding, audited security claims, or completed milestones.
