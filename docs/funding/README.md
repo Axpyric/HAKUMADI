@@ -54,6 +54,18 @@ HAKUMADI's intended differentiation is a creator-controlled, local-first evidenc
 
 The product should remain useful without requiring a blockchain, a custodial account, or mandatory cloud upload.
 
+## Commercialization and licensing strategy
+
+The recommended direction is **hybrid / open-core**, implemented cautiously:
+
+- Keep the current HAKUMADI source repository without a new license until ownership, contributor rights, and third-party code boundaries are verified. Its public visibility is not a secrecy control and does not itself grant a general open-source reuse license.
+- Consider releasing stable interfaces, protocol specifications, interoperability tools, or selected SDK components under MIT or Apache-2.0 after rights and dependency review.
+- Keep future hosted services, enterprise administration, managed integrations, and other differentiated commercial modules under separate proprietary terms where appropriate.
+- Preserve existing MIT and Apache-2.0 licenses in other portfolio repositories. Do not retroactively relicense those projects or replace upstream notices without documented authority.
+- Treat music, lyrics, artwork, datasets, trademarks, and customer information as separate rights categories; a software license does not grant rights to those materials.
+
+This is a proposed portfolio strategy, not a completed legal determination. No license is being added or changed by this funding brief.
+
 ## Development priorities
 
 1. Make the existing intake and verification workflow reproducible.
