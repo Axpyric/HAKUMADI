@@ -57,7 +57,14 @@ def _json(value: Any) -> str:
 
 
 def _utc(value: str) -> str:
-    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    normalized = value[:-1] + "+00:00" if value.endswith("Z") else value
+    try:
+        # strptime handles fractional seconds consistently on the oldest
+        # supported runtime; fromisoformat remains the fallback for other
+        # valid ISO-8601 forms.
+        parsed = datetime.strptime(normalized, "%Y-%m-%dT%H:%M:%S.%f%z")
+    except ValueError:
+        parsed = datetime.fromisoformat(normalized)
     if parsed.utcoffset() is None:
         raise ValueError("observation time must have a UTC offset")
     return parsed.astimezone(timezone.utc).isoformat()
