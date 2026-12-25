@@ -8,7 +8,7 @@
 
 The portfolio contains several distinct software projects, two similarly named Horizon repositories, a private LossCents repository, and multiple public repositories with different license choices. The immediate priority is not to add the same license everywhere. The selected direction is a cautious hybrid/open-core portfolio: preserve existing MIT and Apache-2.0 licenses, keep unlicensed projects unlicensed until rights are verified, and selectively open-source future HAKUMADI interfaces or SDK components only after an ownership and dependency review.
 
-HAKUMADI is the strongest candidate for the primary lender-facing product page. Its current public repository has a working prototype description and test suite, but no root LICENSE, no license declaration in `pyproject.toml`, no visible CI workflow, and no release/security policy documents in the repository root. The funding PR is documentation-only and does not yet establish product-release readiness.
+HAKUMADI is the strongest candidate for the primary lender-facing product page. At the start of this review, its public repository had no root LICENSE or package license declaration, no CI workflow, and no release/security policy documents in the repository root. This branch has since added CI and a security reporting policy; the license decision remains intentionally open pending rights review. The funding PR does not by itself establish product-release readiness.
 
 ## Repository inventory
 
