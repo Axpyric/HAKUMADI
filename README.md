@@ -56,7 +56,7 @@ Requires Python 3.10 or newer.
 
 ```bash
 python -m venv .venv
-. .venv/bin/activate          # Windows: .venv\Scripts\activate
+. .venv/bin/activate          # Windows: .venv\\Scripts\\activate
 python -m pip install -e '.[test]'
 pytest
 
@@ -65,7 +65,7 @@ python -m apps.command_center.cli ingest ./your-track.wav --home ./var
 python -m apps.command_center.cli verify ./var/receipts/<receipt-id>.json
 ```
 
-Runtime data is stored under `./var` by default. Originals, the local database, signing keys, and receipts are runtime artifacts and should not be committed to the source repository.
+Runtime data is stored under ./var by default. Originals, the local database, signing keys, and receipts are runtime artifacts and should not be committed to the source repository.
 
 ## Architecture
 
@@ -76,7 +76,7 @@ Runtime data is stored under `./var` by default. Originals, the local database, 
 - **Storage:** local database and original-file storage.
 - **Workers:** opt-in analysis adapters.
 
-See [architecture notes](docs/architecture.md) for the current design.
+See the architecture notes in docs/architecture.md for the current design.
 
 ## Evidence boundaries
 
@@ -109,7 +109,9 @@ The funding materials are working drafts for accelerator, grant, and partner dis
 
 ## Licensing and intellectual property
 
-The licensing strategy for this repository is under review. No open-source license is currently declared in this repository. Do not assume that the source is available for reuse or redistribution. Before a public product release, the project will document ownership, third-party components, contributor rights, and the selected license or commercial terms.
+The selected planning direction is **hybrid / open-core**, but no license is being added to this repository yet. Existing MIT and Apache-2.0 licenses elsewhere in the portfolio will be preserved. Future stable interfaces, protocol specifications, or SDK components may be released under a permissive license after ownership, contributor rights, and dependency review. Commercial services or separately developed enterprise modules may use proprietary terms.
+
+This repository is public and its source is visible; an absent LICENSE is not a secrecy control and does not grant a general open-source reuse license. Before a public product release, the project will document ownership, third-party components, contributor rights, and the final license or commercial terms.
 
 ## Project links
 
