@@ -4,16 +4,18 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hakumadi"
-version = "0.1.0"
+version = "0.2.0"
 description = "Local-first creator asset intake, provenance registry, and signed receipts"
 requires-python = ">=3.10"
 dependencies = ["cryptography>=42.0"]
 
 [project.optional-dependencies]
 test = ["pytest>=8.0"]
+mcp = ["mcp>=1.0.0"]
 
 [project.scripts]
 hakumadi = "apps.command_center.cli:main"
+hakumadi-mcp = "apps.mcp.server:main"
 
 [tool.setuptools]
 py-modules = []
