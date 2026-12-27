@@ -6,7 +6,6 @@ from pathlib import Path
 
 from core.application.service import HAKUMADIService
 from core.provenance.workflow import ProvenanceWorkflow
-from core.receipt.service import verify_receipt, verify_asset_against_receipt
 from security.identity.identity import local_identity
 
 
@@ -53,9 +52,10 @@ def main() -> None:
     elif args.command == "ingest":
         print(json.dumps(HAKUMADIService(args.home).ingest(args.source), indent=2))
     elif args.command == "verify":
+        service = HAKUMADIService("./var")
         result = (
-            verify_asset_against_receipt(args.asset, args.receipt)
-            if args.asset else verify_receipt(args.receipt)
+            service.verify_asset(args.asset, args.receipt)
+            if args.asset else service.verify_receipt(args.receipt)
         )
         print(json.dumps(result, indent=2))
         if not result["valid"]:
