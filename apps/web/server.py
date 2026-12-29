@@ -143,12 +143,15 @@ class HAKUMADIRequestHandler(BaseHTTPRequestHandler):
                 filename, data = fields.get("asset", ("", b""))
                 if not filename or not data:
                     raise ValueError("Choose a non-empty asset file")
-                temp_path = inbox / f"{uuid.uuid4()}_{Path(filename).name}"
+                temp_dir = inbox / str(uuid.uuid4())
+                temp_dir.mkdir()
+                temp_path = temp_dir / Path(filename).name
                 try:
                     temp_path.write_bytes(data)
                     result = service.ingest(temp_path)
                 finally:
                     temp_path.unlink(missing_ok=True)
+                    temp_dir.rmdir()
                 asset = result["asset"]
                 receipt_id = Path(result["receipt_path"]).stem
                 self._json(200, {
@@ -170,8 +173,10 @@ class HAKUMADIRequestHandler(BaseHTTPRequestHandler):
             receipt_name, receipt_data = fields.get("receipt", ("", b""))
             if not asset_name or not receipt_data:
                 raise ValueError("Choose both the original asset and its receipt")
-            asset_path = inbox / f"{uuid.uuid4()}_{Path(asset_name).name}"
-            receipt_path = inbox / f"{uuid.uuid4()}_receipt.json"
+            temp_dir = inbox / str(uuid.uuid4())
+            temp_dir.mkdir()
+            asset_path = temp_dir / Path(asset_name).name
+            receipt_path = temp_dir / "receipt.json"
             try:
                 asset_path.write_bytes(asset_data)
                 receipt_path.write_bytes(receipt_data)
@@ -179,6 +184,7 @@ class HAKUMADIRequestHandler(BaseHTTPRequestHandler):
             finally:
                 asset_path.unlink(missing_ok=True)
                 receipt_path.unlink(missing_ok=True)
+                temp_dir.rmdir()
             self._json(200, result)
         except OverflowError as exc:
             self._json(413, {"error": str(exc)})
