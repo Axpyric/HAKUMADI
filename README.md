@@ -1,15 +1,27 @@
 # HAKUMADI
 
-HAKUMADI v0.2 is a local-first creator asset intake and provenance core with shared Python, CLI, and optional MCP interfaces. It preserves submitted originals, fingerprints exact bytes with SHA-256, records assets in SQLite, signs canonical attestations with Ed25519, and writes machine-readable receipts.
+HAKUMADI v0.2 is a local-first creator asset intake and provenance core with shared Python, CLI, optional MCP, and local browser interfaces. It preserves submitted originals, fingerprints exact bytes with SHA-256, records assets in SQLite, signs canonical attestations with Ed25519, and writes machine-readable receipts.
 
 ## Install
 
 ```bash
 python -m venv .venv
 . .venv/bin/activate
-pip install -e '.[test,mcp]'
+pip install -e '.[test]'
 pytest
 ```
+
+## Browser Command Center
+
+Start the local-only browser interface:
+
+```bash
+hakumadi-web --home ./var --host 127.0.0.1 --port 8765
+```
+
+Open http://127.0.0.1:8765 on the same device. The interface supports asset intake, signed receipt download, and independent asset-plus-receipt verification. It binds to loopback only and limits uploads to 25 MiB. Do not expose this service to the internet.
+
+See [the browser interface guide](docs/web-command-center.md) for details and security boundaries.
 
 ## CLI
 
@@ -42,7 +54,7 @@ The MCP server exposes `hakumadi_status`, `hakumadi_inspect`, `hakumadi_fingerpr
 
 ## Shared application layer
 
-Both interfaces delegate to `core.application.service.HAKUMADIService`, which calls the existing provenance workflow, fingerprinting, metadata inspection, and receipt verification functions. Cryptographic and registry logic remains in the existing core.
+The CLI, MCP, and browser interfaces delegate to `core.application.service.HAKUMADIService`, which calls the existing provenance workflow, fingerprinting, metadata inspection, and receipt verification functions. Cryptographic and registry logic remains in the existing core.
 
 ## Trust boundaries
 
@@ -52,7 +64,7 @@ Both interfaces delegate to `core.application.service.HAKUMADIService`, which ca
 - Ed25519 signs the canonical attestation. Protect the private key; anyone with it can create signatures attributed to that key.
 - A valid signature verifies under the public key embedded in the receipt; it does not independently establish signer identity, legal ownership, or custody.
 - Receipt verification and asset-byte verification are separate checks.
-- MCP path allowlists reduce accidental exposure but are not an operating-system sandbox. Run the server with least filesystem privilege.
-- No watermark detection, ownership adjudication, external publication, wallet, payment, or autonomous worker is implemented by this interface upgrade.
+- MCP path allowlists and browser loopback binding reduce exposure but are not operating-system sandboxes. Run interfaces with least privilege.
+- Metadata extraction is currently limited to filename and filesystem-derived information. Embedded media metadata, watermark detection, ownership adjudication, external publication, wallet, payment, and autonomous worker features are not implemented by this interface upgrade.
 
 See `docs/` for data flow, receipt semantics, and operational limits.
