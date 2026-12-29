@@ -57,7 +57,25 @@ def _json(value: Any) -> str:
 
 
 def _utc(value: str) -> str:
-    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    # Normalize short fractional seconds before fromisoformat for consistent
+    # parsing on every supported Python version (notably Python 3.10).
+    import re
+
+    match = re.fullmatch(
+        r"(\\d{4}-\\d{2}-\\d{2}[Tt ]\\d{2}:\\d{2}:\\d{2})"
+        r"(?:\\.(\\d+))?(Z|[+-]\\d{2}:\\d{2})",
+        value,
+    )
+    if match:
+        base, fraction, offset = match.groups()
+        if fraction is not None:
+            fraction = fraction[:6].ljust(6, "0")
+            normalized = f"{base}.{fraction}{'+00:00' if offset == 'Z' else offset}"
+        else:
+            normalized = f"{base}{'+00:00' if offset == 'Z' else offset}"
+    else:
+        normalized = value.replace("Z", "+00:00")
+    parsed = datetime.fromisoformat(normalized)
     if parsed.utcoffset() is None:
         raise ValueError("observation time must have a UTC offset")
     return parsed.astimezone(timezone.utc).isoformat()
