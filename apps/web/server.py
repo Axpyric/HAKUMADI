@@ -8,7 +8,6 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import threading
 import uuid
 from email import policy
 from email.parser import BytesParser
@@ -55,7 +54,6 @@ class HAKUMADIRequestHandler(BaseHTTPRequestHandler):
         return self.server.runtime_home  # type: ignore[attr-defined]
 
     def log_message(self, format: str, *args) -> None:
-        # Avoid logging uploaded filenames or request content to shared logs.
         return
 
     def _send(self, status: int, payload: bytes, content_type: str = "application/json; charset=utf-8",
@@ -76,12 +74,14 @@ class HAKUMADIRequestHandler(BaseHTTPRequestHandler):
 
     def _local_request_allowed(self) -> bool:
         host = (self.headers.get("Host") or "").lower()
-        if not (host.startswith("127.0.0.1:") or host.startswith("localhost:") or host.startswith("[::1]:")):
+        if not (host.startswith("127.0.0.1:") or host.startswith("localhost:")):
             return False
         origin = self.headers.get("Origin")
         if origin:
             parsed = urlparse(origin)
-            if parsed.hostname not in {"127.0.0.1", "localhost", "::1"}:
+            if parsed.scheme != "http" or parsed.netloc.lower() != host:
+                return False
+            if parsed.hostname not in {"127.0.0.1", "localhost"}:
                 return False
         return True
 
@@ -121,10 +121,8 @@ class HAKUMADIRequestHandler(BaseHTTPRequestHandler):
             if not path.is_file():
                 self._json(404, {"error": "Receipt not found"})
                 return
-            self._send(
-                200, path.read_bytes(), "application/json",
-                {"Content-Disposition": f'attachment; filename="{receipt_id}.json"'},
-            )
+            self._send(200, path.read_bytes(), "application/json",
+                       {"Content-Disposition": f'attachment; filename="{receipt_id}.json"'})
             return
         self._json(404, {"error": "Not found"})
 
@@ -184,7 +182,7 @@ class HAKUMADIRequestHandler(BaseHTTPRequestHandler):
             self._json(200, result)
         except OverflowError as exc:
             self._json(413, {"error": str(exc)})
-        except (ValueError, OSError, PermissionError) as exc:
+        except (ValueError, OSError) as exc:
             self._json(400, {"error": str(exc)})
         except Exception:
             self._json(500, {"error": "The operation failed. Check the local application logs and runtime state."})
@@ -200,8 +198,8 @@ class HAKUMADIServer(ThreadingHTTPServer):
 
 
 def serve(home: str | Path = "./var", host: str = "127.0.0.1", port: int = 8765) -> None:
-    if host not in {"127.0.0.1", "localhost", "::1"}:
-        raise ValueError("The browser command center may bind to loopback only")
+    if host not in {"127.0.0.1", "localhost"}:
+        raise ValueError("The browser command center may bind to IPv4 loopback only (127.0.0.1)")
     server = HAKUMADIServer((host, port), home)
     print(f"HAKUMADI Command Center: http://127.0.0.1:{server.server_address[1]}")
     print(f"Runtime directory: {server.runtime_home}")
