@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HAKUMADI · Asset Command Center</title>
+<style>
+:root{color-scheme:dark;--bg:#0b0e12;--panel:#131922;--line:#263241;--muted:#91a0b2;--ink:#edf3fa;--accent:#83d7c2;--warn:#f2c879;--bad:#ff8b8b}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 80% 0%,#172733 0,transparent 35%),var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
+main{max-width:1040px;margin:auto;padding:34px 20px 70px}.top{display:flex;align-items:center;justify-content:space-between;gap:18px;margin-bottom:28px}.brand{font-size:13px;letter-spacing:.18em;color:var(--accent);font-weight:700}.local{font-size:12px;color:var(--muted);border:1px solid var(--line);padding:6px 10px;border-radius:99px}
+h1{font-size:clamp(30px,5vw,48px);line-height:1.08;letter-spacing:-.04em;margin:10px 0 12px}.sub{color:var(--muted);max-width:680px;margin:0 0 28px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.panel{background:linear-gradient(145deg,#161f2a,#10161e);border:1px solid var(--line);border-radius:16px;padding:22px;min-width:0}.wide{grid-column:1/-1}.eyebrow{color:var(--accent);font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase}h2{font-size:19px;margin:6px 0 5px}.hint{color:var(--muted);font-size:13px;margin:0 0 18px}
+input[type=file]{display:block;width:100%;padding:14px;border:1px dashed #43566a;border-radius:10px;background:#0c1219;color:var(--muted);margin:14px 0}
+button{border:0;border-radius:9px;background:var(--accent);color:#071310;font-weight:750;padding:11px 16px;cursor:pointer}button:disabled{opacity:.5;cursor:wait}
+.result{margin-top:15px;padding:14px;border-radius:10px;background:#0b1118;border:1px solid var(--line);font-size:13px;overflow-wrap:anywhere;white-space:pre-wrap}.muted{color:var(--muted)}.good{color:var(--accent)}.bad{color:var(--bad)}.warn{color:var(--warn)}
+code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;color:#c7d6e5}.hash{display:block;margin:7px 0;word-break:break-all;color:#c7f0e4}.actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px}.link{color:var(--accent);text-decoration:none}.foot{margin-top:18px;color:var(--muted);font-size:12px}
+@media(max-width:720px){.grid{grid-template-columns:1fr}.wide{grid-column:auto}.top{align-items:flex-start;flex-direction:column}}
+</style>
+</head>
+<body>
+<main>
+<header class="top"><div class="brand">HAKUMADI / IP=IP</div><div class="local">● LOCAL DEVICE ONLY</div></header>
+<h1>Asset Command Center</h1>
+<p class="sub">Preserve the original. Fingerprint the exact bytes. Create a signed receipt. Verify the evidence independently.</p>
+<section class="grid">
+<article class="panel">
+<div class="eyebrow">01 / Intake</div><h2>Register an asset</h2>
+<p class="hint">The uploaded original is copied into local content-addressed storage. Your source file is not modified.</p>
+<form id="ingestForm"><input type="file" name="asset" id="assetFile" required><button id="ingestButton" type="submit">Preserve &amp; generate receipt</button></form>
+<div id="ingestResult" class="result muted" aria-live="polite">Waiting for an asset.</div>
+</article>
+<article class="panel">
+<div class="eyebrow">02 / Verification</div><h2>Verify an asset + receipt</h2>
+<p class="hint">Select the original file and its HAKUMADI JSON receipt. Both the Ed25519 signature and asset fingerprint are checked.</p>
+<form id="verifyForm">
+<label class="hint" for="verifyAsset">Original asset</label><input type="file" name="asset" id="verifyAsset" required>
+<label class="hint" for="verifyReceipt">Signed receipt (.json)</label><input type="file" name="receipt" id="verifyReceipt" accept=".json,application/json" required>
+<button id="verifyButton" type="submit">Verify evidence</button>
+</form>
+<div id="verifyResult" class="result muted" aria-live="polite">Waiting for files.</div>
+</article>
+<article class="panel wide">
+<div class="eyebrow">03 / Runtime</div><h2>Local system status</h2>
+<p class="hint">Runtime presence only. Private signing material is never displayed in this interface.</p>
+<div id="status" class="result muted">Checking local runtime…</div>
+</article>
+</section>
+<p class="foot">Trust boundary: a matching hash establishes byte integrity relative to a receipt. A valid signature verifies under the public key embedded in that receipt. Neither establishes legal authorship, ownership, identity, or chain of custody. Keep your signing-key backup secure.</p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+async function showError(target,error){$(target).textContent=error.message||String(error);$(target).className="result bad";}
+async function refreshStatus(){try{const r=await fetch("/api/status");const d=await r.json();if(!r.ok)throw Error(d.error||"Status request failed");$("status").textContent=JSON.stringify(d,null,2);$("status").className="result good";}catch(e){showError("status",e);}}
+$("ingestForm").addEventListener("submit",async e=>{e.preventDefault();const b=$("ingestButton"),out=$("ingestResult");b.disabled=true;out.textContent="Preserving and fingerprinting…";out.className="result muted";try{const f=new FormData();f.append("asset",$("assetFile").files[0]);const r=await fetch("/api/ingest",{method:"POST",body:f});const d=await r.json();if(!r.ok)throw Error(d.error||"Ingestion failed");out.innerHTML="";const title=document.createElement("strong");title.className="good";title.textContent="ASSET PRESERVED · RECEIPT CREATED";out.append(title);const meta=document.createElement("p");meta.textContent=d.asset.filename+" · "+d.asset.bytes.toLocaleString()+" bytes · "+d.asset.media_type;out.append(meta);const hash=document.createElement("code");hash.className="hash";hash.textContent="SHA-256  "+d.asset.sha256;out.append(hash);const note=document.createElement("p");note.className="muted";note.textContent=d.verification_scope;out.append(note);const a=document.createElement("a");a.className="link";a.href=d.receipt_url;a.download=d.receipt_id+".json";a.textContent="Download signed receipt";out.append(a);out.className="result";refreshStatus();}catch(err){showError("ingestResult",err);}finally{b.disabled=false;}});
+$("verifyForm").addEventListener("submit",async e=>{e.preventDefault();const b=$("verifyButton"),out=$("verifyResult");b.disabled=true;out.textContent="Verifying signature and asset bytes…";out.className="result muted";try{const f=new FormData();f.append("asset",$("verifyAsset").files[0]);f.append("receipt",$("verifyReceipt").files[0]);const r=await fetch("/api/verify",{method:"POST",body:f});const d=await r.json();if(!r.ok)throw Error(d.error||"Verification failed");out.textContent=(d.valid?"VALID — ":"INVALID — ")+(d.reason||"No reason supplied")+"\n"+JSON.stringify(d,null,2);out.className="result "+(d.valid?"good":"bad");}catch(err){showError("verifyResult",err);}finally{b.disabled=false;}});
+refreshStatus();
+</script>
+</body>
+</html>
