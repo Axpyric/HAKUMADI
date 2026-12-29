@@ -62,8 +62,8 @@ def _utc(value: str) -> str:
     import re
 
     match = re.fullmatch(
-        r"(\\d{4}-\\d{2}-\\d{2}[Tt ]\\d{2}:\\d{2}:\\d{2})"
-        r"(?:\\.(\\d+))?(Z|[+-]\\d{2}:\\d{2})",
+        r"(\d{4}-\d{2}-\d{2}[Tt ]\d{2}:\d{2}:\d{2})"
+        r"(?:\.(\d+))?(Z|[+-]\d{2}:\d{2})",
         value,
     )
     if match:
@@ -79,7 +79,6 @@ def _utc(value: str) -> str:
     if parsed.utcoffset() is None:
         raise ValueError("observation time must have a UTC offset")
     return parsed.astimezone(timezone.utc).isoformat()
-
 
 def _token(value: str) -> bool:
     return isinstance(value, str) and len(value) == 64 and all(c in "0123456789abcdef" for c in value)
