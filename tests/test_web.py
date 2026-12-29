@@ -103,3 +103,20 @@ def test_homepage_served_from_local_server(tmp_path):
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def test_empty_file_can_be_fingerprinted_and_preserved(tmp_path):
+    server = HAKUMADIServer(("127.0.0.1", 0), tmp_path / "runtime")
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        status, _, body = _request(server, "/api/ingest", {"asset": ("empty.dat", b"")})
+        assert status == 200
+        result = json.loads(body)
+        assert result["asset"]["filename"] == "empty.dat"
+        assert result["asset"]["bytes"] == 0
+        assert len(result["asset"]["sha256"]) == 64
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
