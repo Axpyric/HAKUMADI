@@ -16,6 +16,7 @@ mcp = ["mcp>=1.0.0"]
 [project.scripts]
 hakumadi = "apps.command_center.cli:main"
 hakumadi-mcp = "apps.mcp.server:main"
+hakumadi-web = "apps.web.server:main"
 
 [tool.setuptools]
 py-modules = []
