@@ -141,7 +141,7 @@ class HAKUMADIRequestHandler(BaseHTTPRequestHandler):
             service = HAKUMADIService(self.runtime_home, allowed_roots=[inbox, self.runtime_home / "receipts"])
             if route == "/api/ingest":
                 filename, data = fields.get("asset", ("", b""))
-                if not filename or not data:
+                if not filename:
                     raise ValueError("Choose a non-empty asset file")
                 temp_dir = inbox / str(uuid.uuid4())
                 temp_dir.mkdir()
