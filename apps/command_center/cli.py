@@ -26,12 +26,15 @@ def build_parser() -> argparse.ArgumentParser:
     verify = sub.add_parser("verify", help="Verify receipt signature; optionally verify asset bytes")
     verify.add_argument("receipt")
     verify.add_argument("--asset")
+    verify.add_argument("--home", default="./var")
 
     inspect = sub.add_parser("inspect", help="Inspect file metadata without modifying the file")
     inspect.add_argument("source")
+    inspect.add_argument("--home", default="./var")
 
     fingerprint = sub.add_parser("fingerprint", help="Calculate a SHA-256 fingerprint")
     fingerprint.add_argument("source")
+    fingerprint.add_argument("--home", default="./var")
 
     status = sub.add_parser("status", help="Show local HAKUMADI runtime status")
     status.add_argument("--home", default="./var")
@@ -52,7 +55,7 @@ def main() -> None:
     elif args.command == "ingest":
         print(json.dumps(HAKUMADIService(args.home).ingest(args.source), indent=2))
     elif args.command == "verify":
-        service = HAKUMADIService("./var")
+        service = HAKUMADIService(args.home)
         result = (
             service.verify_asset(args.asset, args.receipt)
             if args.asset else service.verify_receipt(args.receipt)
@@ -61,9 +64,9 @@ def main() -> None:
         if not result["valid"]:
             raise SystemExit(1)
     elif args.command == "inspect":
-        print(json.dumps(HAKUMADIService("./var").inspect(args.source), indent=2))
+        print(json.dumps(HAKUMADIService(args.home).inspect(args.source), indent=2))
     elif args.command == "fingerprint":
-        print(json.dumps(HAKUMADIService("./var").fingerprint(args.source), indent=2))
+        print(json.dumps(HAKUMADIService(args.home).fingerprint(args.source), indent=2))
     elif args.command == "status":
         print(json.dumps(HAKUMADIService(args.home).status(), indent=2))
     elif args.command == "serve-mcp":
