@@ -5,6 +5,10 @@ description: Calculate and independently verify SHA-256 fingerprints for user-pr
 
 # HAKUMADI Mini — SHA-256 Fingerprint
 
+**Version:** 0.1.0 (release candidate)  
+**Copyright © 2026 Eric Wesley Axelton. All rights reserved.**  
+**License:** See LICENSE.md in this package.
+
 ## Purpose
 Calculate and verify SHA-256 fingerprints for files the user explicitly selects. A digest identifies exact bytes; it does not prove authorship, ownership, creation time, originality, licensing, or legal provenance.
 
