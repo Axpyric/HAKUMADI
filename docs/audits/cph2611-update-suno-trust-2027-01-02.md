@@ -15,7 +15,8 @@
 2. The device exposes **real kernel block-device and device-mapper objects**. The absence of `/dev/block/by-name/system_a` and `system_b` does not mean no system storage exists: the logical device `/dev/block/mapper/system_b` is present and links to `/dev/block/dm-0`.
 3. The mounted root filesystem is reported in `/proc/mounts` as `/dev/block/dm-25`, an EROFS read-only mount. The mapping relationship between `dm-25` and the lower logical device has not yet been independently reconstructed.
 4. Verity-named device-mapper nodes and Virtual A/B COW nodes are present. Their presence is consistent with Android dynamic-partition / Virtual A/B architecture; it does not by itself prove a snapshot transaction is active, complete, or healthy.
-5. Suno was observed running as `com.suno.android` under Android UID `u0_a363`. Its signing certificate, installer, granted permissions, exported components, storage access, and network behavior have **not yet** been collected.
+5. Suno was observed as `com.suno.android`, version `1.101.0` (version code `513`), installed by Google Play (`com.android.vending`) under UID `10363`. Its base APK and both installed splits were pulled and passed v3/v3.1 signature verification with matching signer and Source Stamp identities. Publisher identity is not independently authenticated yet.
+6. Suno runtime permission state reports camera, microphone, media-audio, and legacy external-storage grants as false; notifications are granted. AppOps reports camera and microphone as `ignore`. These are point-in-time permission-state observations, not a complete history of access.
 6. No evidence in this collection establishes firmware tampering, malicious update behavior, Suno compromise, or unauthorized access.
 
 ## Device and build observations
@@ -149,6 +150,58 @@ The pressure files `/proc/pressure/memory` and `/proc/pressure/cpu` produced no 
 
 ## Suno application observations
 
+### Package metadata
+
+| Field | Observed value |
+|---|---|
+| Package | `com.suno.android` |
+| Version | `1.101.0` |
+| Version code | `513` |
+| Target SDK | `36` |
+| Installer | `com.android.vending` (Google Play recorded installer) |
+| First install / last update | `2026-12-27 07:01:53` |
+| Android UID | `10363` (`u0_a363`) |
+| APK splits | `base.apk`, `split_config.arm64_v8a.apk`, `split_config.xxxhdpi.apk` |
+
+### APK acquisition, hashes, and signature verification
+
+The three installed APK files were pulled from the device to the Chromebook. Local SHA-256 hashes:
+
+| File | Bytes | SHA-256 |
+|---|---:|---|
+| `base.apk` | 53,708,892 | `851a89fe5a2671ebbb5f29ce2491172258d9ece3039e7f85cb995c6df4721cea` |
+| `split_config.arm64_v8a.apk` | 6,362,160 | `d4239efc1427fdec5d9398cdddf3f7cb3a62f8dc3d7ba8bd36b819b84cfe434d` |
+| `split_config.xxxhdpi.apk` | 300,678 | `755295a7c1a46711be013a8a3a27919682e8a8c80848f03d852b06420b1f9227` |
+
+All three APKs report `Verifies`, with APK Signature Scheme v3 and v3.1 true, v1/v2/v4 false, Source Stamp verification true, and one signer. All three report the same signer certificate SHA-256:
+
+`0bf1886062262f151120769d93e2eef09d44211248f3478e05579f122abfb5c8`
+
+All three report the same Source Stamp certificate SHA-256:
+
+`3257d599a49d2c961a471ca9843f59d341a405884583fc087df4237b733bbd6d`
+
+The signer certificate DN is `CN=Android, OU=Android, O=Google Inc., L=Mountain View, ST=California, C=US`; the signer key is RSA 4096-bit. The output also reports a second certificate lineage entry for minSdk 24–32, distinct from the minSdk 33+ entry. The current device runs Android 16 (SDK 36), so the minSdk 33+ signer entry is the relevant reported signer for this platform.
+
+**Interpretation boundary:** successful APK signature verification establishes that the APK contents validate against the embedded signing identity. It does not establish that the identity belongs to Suno. The certificate subject text and recorded Google Play installer are not sufficient on their own to authenticate the publisher. No independently trusted Suno certificate fingerprint or matching known-good release has yet been obtained. No conclusion of repackaging or compromise is supported.
+
+### Runtime permission state and AppOps
+
+`dumpsys package` reported:
+
+| Permission | Runtime grant |
+|---|---|
+| `POST_NOTIFICATIONS` | `true` |
+| `CAMERA` | `false` |
+| `RECORD_AUDIO` | `false` |
+| `READ_MEDIA_AUDIO` | `false` |
+| `READ_EXTERNAL_STORAGE` | `false` |
+| `WRITE_EXTERNAL_STORAGE` | `false` |
+
+The AppOps snapshot reported `CAMERA: ignore`, `RECORD_AUDIO: ignore`, `READ_MEDIA_AUDIO: ignore`, `READ_EXTERNAL_STORAGE: ignore`, and `WRITE_EXTERNAL_STORAGE: ignore`. It also reported clipboard read/write as `allow`, `TAKE_AUDIO_FOCUS` as `foreground`, and `WAKE_LOCK` / `START_FOREGROUND` as `allow`.
+
+Requested permissions are not equivalent to runtime grants. These values are point-in-time Android state, not a historical record of all app activity. Clipboard AppOps being allowed does not prove clipboard contents were accessed or transmitted. The WorkManager receiver/service entries observed in package metadata do not by themselves establish what scheduled work ran.
+
 The process list showed:
 
 - Process: `com.suno.android`
@@ -161,10 +214,8 @@ This establishes only that the package process was running at the time of sampli
 ### Suno evidence still required
 
 - Installed APK path(s), version name, and version code.
-- Signing certificate digest and signer lineage where available.
-- Recorded installer package and install/update timestamps.
-- Requested versus granted permissions.
-- AppOps state and permission usage evidence.
+- Independent comparison of the signer and Source Stamp fingerprints against a trusted Suno publisher reference or known-good release.
+- Historical permission-use evidence, beyond the current runtime grant and AppOps snapshot.
 - Exported activities, services, receivers, and providers.
 - UID-owned package relationships and shared UID status.
 - App-specific storage inventory using permitted interfaces.
@@ -186,7 +237,10 @@ No app data, credentials, session tokens, private databases, or account identifi
 | Snapshot merge is complete | **Unknown** | No authoritative snapshot status collected |
 | Installed system images match official firmware | **Unknown** | No trusted reference images or independent hashes |
 | Firmware or update chain was tampered with | **Not established** | No demonstrated unauthorized transition or image mismatch |
-| Suno application was compromised | **Not established** | Process observation only; app identity and behavior audit pending |
+| Suno package splits have matching valid signatures | **High confidence / directly observed** | All three pulled APKs pass v3/v3.1 verification and report identical signer and Source Stamp fingerprints |
+| Suno APK signer is independently authenticated as Suno's publisher | **Unknown** | No independently trusted publisher fingerprint or known-good release comparison |
+| Suno currently has camera/microphone runtime grants | **Contradicted by current snapshot** | Both runtime grants are false; both AppOps are `ignore` |
+| Suno application was compromised | **Not established** | No malicious behavior, signer mismatch, or unauthorized access demonstrated |
 | No partitions exist | **Contradicted by current observations** | Physical partition links and logical mapper devices exist |
 
 ## Probability, possibility, and uncertainty
@@ -212,9 +266,9 @@ A numerical probability would require a defined event, a defensible prior/base r
 1. Preserve the exact command outputs and capture timestamps in a local evidence directory.
 2. Reconstruct physical partition metadata and the Device Mapper dependency graph without writing to block devices.
 3. Obtain authoritative Virtual A/B / snapshot state through a documented read-only interface.
-4. Collect Suno package metadata, signing certificate, permissions, AppOps, and component exposure.
-5. Compare the installed Suno signer and version with a trusted release.
-6. Collect network observations only with a clearly defined scope and without exposing credentials or session tokens.
+4. Preserve the three pulled Suno APKs locally and retain their SHA-256 hashes and signer / Source Stamp fingerprints.
+5. Obtain an independently trusted Suno publisher certificate reference or known-good Google Play release and compare signing identity.
+6. Collect exported component metadata and narrowly scoped network observations without exposing credentials or session tokens.
 7. Update this report only when new observations change a claim's status.
 
 ## Collection safety rules
@@ -231,4 +285,4 @@ A numerical probability would require a defined event, a defensible prior/base r
 
 The evidence shows a conventional Android-style layered storage architecture with physical block-device links, Device Mapper logical devices, verity-named mappings, and Virtual A/B COW nodes. The unlocked bootloader is a confirmed reduction in the device's verified-boot assurance. The available evidence does **not** establish that partitions are fake, that an OTA is malfunctioning, or that Suno has been compromised.
 
-This is a preliminary baseline. The next useful evidence is the lower-level mapping metadata and the Suno package identity/signature/permission inventory.
+This is a preliminary baseline. The next useful evidence is the lower-level mapping metadata, an independently trusted Suno signer reference, and narrowly scoped component / network observations.
