@@ -1,0 +1,59 @@
+CPH2611 AUDIT — OBSERVATION SUMMARY
+Capture date recorded in conversation: 2027-01-02
+Device: OnePlus CPH2611
+Source: terminal output pasted by device operator into ChatGPT; not independently captured by the auditor.
+Method: ADB shell, invoked from Chromebook Crostini using sudo adb.
+Collection class: read-only observations.
+
+BOOT / STORAGE
+- ro.boot.verifiedbootstate: orange
+- ro.boot.flash.locked: 0
+- ro.boot.vbmeta.device_state: unlocked
+- ro.boot.slot_suffix: _b
+- /dev/block/mapper/system_b -> /dev/block/dm-0
+- /dev/block/mapper/system-verity -> /dev/block/dm-25
+- /dev/block/mapper/system_ext-verity -> /dev/block/dm-26
+- /dev/block/mapper/product-verity -> /dev/block/dm-27
+- /dev/block/mapper/vendor-verity -> /dev/block/dm-28
+- /proc/mounts: dm-25 mounted at / as EROFS read-only
+- /proc/mounts: dm-26 mounted at /system_ext as EROFS read-only
+- /proc/mounts: dm-27 mounted at /product as EROFS read-only
+- /proc/mounts: dm-28 mounted at /vendor as EROFS read-only
+- /dev/block/mapper/system_b-cow -> /dev/block/dm-17
+- /dev/block/mapper/system_ext_b-cow -> /dev/block/dm-18
+- /dev/block/mapper/vendor_b-cow -> /dev/block/dm-19
+- /dev/block/mapper/product_b-cow -> /dev/block/dm-20
+- /dev/block/by-name/system_a: No such file or directory
+- /dev/block/by-name/system_b: No such file or directory
+- /sys/class/block/dm-0 and dm-25 symlinks resolved to virtual block-device entries
+- findmnt / produced no output in the supplied shell session
+
+CORE PACKAGE PATHS
+- com.android.systemui: /system_ext/priv-app/SystemUI/SystemUI.apk
+- com.android.settings: /system_ext/priv-app/Settings/Settings.apk
+- com.android.launcher: /system_ext/priv-app/OplusLauncher/OplusLauncher.apk
+- com.android.providers.settings: /system_ext/priv-app/SettingsProvider/SettingsProvider.apk
+
+RUNTIME SAMPLE
+- CPU architecture: 8 logical processors reported
+- MemTotal: 15498724 kB
+- MemAvailable: 8773628 kB
+- SwapTotal: 9961468 kB
+- SwapFree: 9007356 kB
+- Tasks: 944 total; 4 running; 939 sleeping; 1 zombie
+- CPU aggregate: 738% idle out of 800%
+- com.suno.android: UID u0_a363, RES 223M, CPU 10.3% at sample
+- com.android.systemui: UID u0_a250, RES 583M, CPU 3.4% at sample
+- /proc/pressure/memory and /proc/pressure/cpu: no output
+- Process search for crosvm, microdroid, virtualmachine, vmservice: no matching output
+
+INTERPRETATION BOUNDARIES
+- Mapper nodes are kernel-visible logical block devices; their names alone do not establish the complete backing-device chain.
+- Missing by-name system_a/system_b paths do not establish absence of system storage; mapper system_b exists.
+- Verity and COW mapper nodes are observed; update transaction state and snapshot merge completion remain unknown.
+- Orange/unlocked boot state is confirmed from reported properties; it does not identify who unlocked the bootloader or prove malicious modification.
+- Suno process presence does not establish compromise or data access behavior.
+- No firmware authenticity comparison, raw partition image, signed acquisition log, or Suno APK signer inspection is included here.
+
+SAFETY
+No partition writes, flashing, wiping, resetting, application reinstallations, OTA controls, or account changes were performed as part of the observations summarized here.
